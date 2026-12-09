@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Manifest>
+    <project>test</project>
+    <java_version>25</java_version>
+    <strategy>flat</strategy>
+    <scripts>
+        <script name="hello">echo 'Hello from jar-cart!'</script>
+        <script name="pretest">echo 'Compiling tests...'</script>
+        <script name="test">echo 'Running tests...'</script>
+        <script name="posttest">echo 'Cleaning up test artifacts...'</script>
+    </scripts>
+    <dependencies></dependencies>
+</Manifest>

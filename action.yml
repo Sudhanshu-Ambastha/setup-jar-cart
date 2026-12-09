@@ -1,0 +1,95 @@
+name: "Setup jar-cart"
+description: "Install jar-cart (jcr) across Linux, macOS, and Windows with SHA-256 verification and tool/CAS caching"
+author: "Sudhanshu-Ambastha"
+
+branding:
+  icon: "package"
+  color: "orange"
+
+inputs:
+  version:
+    description: "jar-cart version to install (e.g., '0.6.3' or 'latest')"
+    required: false
+    default: "latest"
+  cache:
+    description: "Cache the .jar-cart directory (CAS artifacts and provisioned JDKs)"
+    required: false
+    default: "true"
+  cache-dependency-path:
+    description: "Newline-separated paths or globs (jar-cart.json, jar-cart.xml, jar-cart.workspace.json, jar-cart.lock) used to compute the cache key"
+    required: false
+    default: |
+      jar-cart.json
+      jar-cart.xml
+      jar-cart.workspace.json
+      jar-cart.lock
+  token:
+    description: "GitHub token used to resolve the latest release tag without hitting rate limits"
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  version:
+    description: "The resolved jar-cart version that was installed"
+    value: ${{ steps.resolve.outputs.version }}
+  bin-path:
+    description: "Directory path containing the installed jar-cart and jcr binaries"
+    value: ${{ steps.install.outputs.bin-path }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Resolve version and platform
+      id: resolve
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: bash "${{ github.action_path }}/scripts/resolve.sh"
+
+    - name: Restore jar-cart binary from tool cache
+      id: tool-cache
+      uses: actions/cache@v6
+      with:
+        path: ${{ runner.tool_cache }}/jarcart/${{ steps.resolve.outputs.version }}/${{ runner.arch }}
+        key: setup-jar-cart-bin-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.resolve.outputs.version }}
+
+    - name: Install jar-cart (Linux / macOS)
+      id: install-unix
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        VERSION: ${{ steps.resolve.outputs.version }}
+        ASSET: ${{ steps.resolve.outputs.asset }}
+        EXT: ${{ steps.resolve.outputs.ext }}
+        CACHE_HIT: ${{ steps.tool-cache.outputs.cache-hit }}
+      run: bash "${{ github.action_path }}/scripts/install.sh"
+
+    - name: Install jar-cart (Windows)
+      id: install-windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        VERSION: ${{ steps.resolve.outputs.version }}
+        ASSET: ${{ steps.resolve.outputs.asset }}
+        CACHE_HIT: ${{ steps.tool-cache.outputs.cache-hit }}
+      run: pwsh -NoProfile -ExecutionPolicy Bypass -File "${{ github.action_path }}/scripts/install.ps1"
+
+    - name: Expose bin-path output
+      id: install
+      shell: bash
+      env:
+        UNIX_BIN_PATH: ${{ steps.install-unix.outputs.bin-path }}
+        WIN_BIN_PATH: ${{ steps.install-windows.outputs.bin-path }}
+      run: |
+        bin_path="${UNIX_BIN_PATH:-${WIN_BIN_PATH}}"
+        echo "bin-path=${bin_path}" >> "${GITHUB_OUTPUT}"
+
+    - name: Cache .jar-cart (CAS artifacts & JDK runtimes)
+      if: inputs.cache == 'true'
+      uses: actions/cache@v6
+      with:
+        path: ${{ runner.os == 'Windows' && format('{0}\.jar-cart', env.USERPROFILE) || format('{0}/.jar-cart', env.HOME) }}
+        key: jar-cart-cas-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(inputs.cache-dependency-path) }}
+        restore-keys: |
+          jar-cart-cas-${{ runner.os }}-${{ runner.arch }}-
